@@ -1,0 +1,231 @@
+{
+  "configName": "Auto loan verification config",
+  "notes": "Fabricated sample for the Config Studio. JSON only, no backend. This is configuration only: it describes the rules, not the result of running them on any specific loan. Structure is Stipulation > Document > Question. Question shapes you will see: (1) 'compare' = compare a value from one document/field against another; (2) 'compare.fromWaterfall' = an ordered list of sources, used in order (first available wins); (3) 'condition' = combine other questions with AND/OR; (4) 'matchOptions' + 'passLogic' = the question is satisfied if ANY option holds (OR), and each option's comparisons are joined by the option 'logic' (AND); (5) 'filter' = a precondition that controls whether the question runs at all; (6) 'customRule' = proprietary logic the UI cannot fully explain.",
+  "comparatorTypes": {
+    "exact_match": "Values must match exactly.",
+    "fuzzy_match": "Text can differ slightly; matches when similarity >= minRatio (0-1).",
+    "numeric_tolerance": "Numbers can differ within tolerancePct.",
+    "date_within_days": "Dates must be within maxDays."
+  },
+  "stipulations": [
+    {
+      "id": "income",
+      "displayName": "Income Verification",
+      "documents": [
+        {
+          "docType": "paystub",
+          "displayName": "Paystub",
+          "questions": [
+            {
+              "id": "income_amount_match",
+              "questionText": "Does verified income match the income stated on the application?",
+              "compare": {
+                "fromWaterfall": [
+                  { "document": "paystub", "field": "monthly_gross_income" },
+                  { "document": "bank_statement", "field": "avg_monthly_payroll_deposits" }
+                ],
+                "to": { "document": "application", "field": "stated_monthly_income" },
+                "comparator": { "type": "numeric_tolerance", "params": { "tolerancePct": 10 } }
+              }
+            },
+            {
+              "id": "employer_name_match",
+              "questionText": "Does the employer name on the paystub match the application?",
+              "compare": {
+                "from": { "document": "paystub", "field": "employer_name" },
+                "to": { "document": "application", "field": "employer_name" },
+                "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.8 } }
+              }
+            },
+            {
+              "id": "paystub_recency_check",
+              "questionText": "Is the paystub recent enough to verify current income?",
+              "compare": {
+                "from": { "document": "paystub", "field": "pay_date" },
+                "to": { "document": "application", "field": "submitted_date" },
+                "comparator": { "type": "date_within_days", "params": { "maxDays": 45 } }
+              }
+            }
+          ]
+        },
+        {
+          "docType": "bank_statement",
+          "displayName": "Bank Statement",
+          "questions": [
+            {
+              "id": "income_stability_score",
+              "questionText": "Does the applicant's income meet the stability policy?",
+              "customRule": {
+                "summary": "Proprietary income-stability model that combines deposit regularity, employment tenure, and income variance into a single score.",
+                "explainable": false,
+                "inputs": [
+                  "bank_statement.deposit_regularity",
+                  "paystub.tenure_months",
+                  "bank_statement.income_variance"
+                ],
+                "params": { "model": "income_stability_v3", "min_score": 0.62 }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "identity",
+      "displayName": "Identity Verification",
+      "documents": [
+        {
+          "docType": "drivers_license",
+          "displayName": "Driver's License",
+          "questions": [
+            {
+              "id": "name_match",
+              "questionText": "Does the name on the license match the application?",
+              "compare": {
+                "from": { "document": "drivers_license", "field": "full_name" },
+                "to": { "document": "application", "field": "applicant_name" },
+                "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.85 } }
+              }
+            },
+            {
+              "id": "dob_match",
+              "questionText": "Does the date of birth on the license match the application?",
+              "compare": {
+                "from": { "document": "drivers_license", "field": "date_of_birth" },
+                "to": { "document": "application", "field": "date_of_birth" },
+                "comparator": { "type": "exact_match", "params": {} }
+              }
+            },
+            {
+              "id": "identity_passes",
+              "questionText": "Does identity verification pass overall?",
+              "condition": {
+                "type": "AND",
+                "questionIds": ["name_match", "dob_match"]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "residence",
+      "displayName": "Proof of Residence",
+      "documents": [
+        {
+          "docType": "utility_bill",
+          "displayName": "Utility Bill",
+          "questions": [
+            {
+              "id": "address_match",
+              "questionText": "Does the address on this document match the application?",
+              "compare": {
+                "from": { "document": "utility_bill", "field": "service_address" },
+                "to": { "document": "application", "field": "home_address" },
+                "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.9 } }
+              }
+            }
+          ]
+        },
+        {
+          "docType": "lease_agreement",
+          "displayName": "Lease Agreement",
+          "questions": [
+            {
+              "id": "address_match",
+              "questionText": "Does the address on this document match the application?",
+              "compare": {
+                "from": { "document": "lease_agreement", "field": "property_address" },
+                "to": { "document": "application", "field": "home_address" },
+                "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.9 } }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vehicle",
+      "displayName": "Vehicle & Title",
+      "documents": [
+        {
+          "docType": "title",
+          "displayName": "Title",
+          "questions": [
+            {
+              "id": "lienholder_match",
+              "questionText": "Is the lender correctly listed as lienholder on the title?",
+              "filter": {
+                "description": "Only runs for titles issued in FL, GA, or TX. Other states use a separate process.",
+                "type": "AND",
+                "clauses": [
+                  { "field": "application.state", "operator": "in", "value": ["FL", "GA", "TX"] }
+                ]
+              },
+              "passLogic": "OR",
+              "matchOptions": [
+                {
+                  "label": "Lienholder name matches the lender",
+                  "logic": "AND",
+                  "comparisons": [
+                    {
+                      "from": { "document": "title", "field": "lienholder_name" },
+                      "to": { "document": "lender", "field": "legal_name" },
+                      "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.7 } }
+                    }
+                  ]
+                },
+                {
+                  "label": "Lienholder address matches the lender of record",
+                  "logic": "AND",
+                  "comparisons": [
+                    {
+                      "from": { "document": "title", "field": "lienholder_address" },
+                      "to": { "document": "lender", "field": "address" },
+                      "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.85 } }
+                    },
+                    {
+                      "from": { "document": "title", "field": "lienholder_city" },
+                      "to": { "document": "lender", "field": "city" },
+                      "comparator": { "type": "exact_match", "params": {} }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "insurance",
+      "displayName": "Insurance Verification",
+      "documents": [
+        {
+          "docType": "insurance_card",
+          "displayName": "Proof of Insurance",
+          "questions": [
+            {
+              "id": "policy_holder_name_match",
+              "questionText": "Does the policy holder name match the applicant?",
+              "compare": {
+                "from": { "document": "insurance_card", "field": "policy_holder_name" },
+                "to": { "document": "application", "field": "applicant_name" },
+                "comparator": { "type": "fuzzy_match", "params": { "minRatio": 0.85 } }
+              }
+            },
+            {
+              "id": "vin_match",
+              "questionText": "Does the VIN on the insurance policy match the application?",
+              "compare": {
+                "from": { "document": "insurance_card", "field": "vin" },
+                "to": { "document": "application", "field": "vehicle_vin" },
+                "comparator": { "type": "exact_match", "params": {} }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
